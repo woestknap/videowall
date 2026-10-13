@@ -153,6 +153,7 @@ export function Player() {
   const [status, setStatus] = useState('Enter the PIN shown in the admin dashboard.')
   const [serverEpochOffsetMs, setServerEpochOffsetMs] = useState(() => Date.now() - performance.now())
   const serverEpochOffsetRef = useRef(serverEpochOffsetMs)
+  const playerStateRevisionRef = useRef<string | null>(null)
   serverEpochOffsetRef.current = serverEpochOffsetMs
   const [wallDevices, setWallDevices] = useState<Device[]>([])
   const [virtualWallGeometry, setVirtualWallGeometry] = useState<VirtualWallGeometryResult | null>(null)
@@ -274,11 +275,24 @@ export function Player() {
     const client = supabase
     const refresh = async () => {
       const pollStartedAt = performance.now()
-      const { data, error } = await client.rpc('get_player_state', { requested_device_id: device.id, requested_token: device.token })
+      let usingLegacyStateRpc = false
+      let { data, error } = await client.rpc('get_player_state_delta', {
+        requested_device_id: device.id,
+        requested_token: device.token,
+        known_state_revision: playerStateRevisionRef.current,
+        viewport_width: innerWidth,
+        viewport_height: innerHeight,
+      })
+      if (error?.code === 'PGRST202') {
+        usingLegacyStateRpc = true
+        ;({ data, error } = await client.rpc('get_player_state', { requested_device_id: device.id, requested_token: device.token }))
+      }
       const pollRoundTripMs = performance.now() - pollStartedAt
       if (cancelled) return null
       if (debug) setPlaylistTiming(current => ({ ...current, pollRoundTripMs }))
       if (error) { setStatus('Connection issue — retrying…'); return null }
+      if (data?.unchanged) { setStatus('Connected'); return playlistRuntimeRef.current }
+      if (typeof data?.state_revision === 'string') playerStateRevisionRef.current = data.state_revision
       const runtime = data?.playlist_runtime as PlaylistRuntime | null
       const manualRuntime = data?.manual_scene_runtime as ManualSceneRuntime | null
       const targetScene = data?.target_scene ? { ...data.target_scene, layers: data.target_scene.layers as SceneLayer[] } as Scene : null
@@ -318,7 +332,7 @@ export function Player() {
       setLiveSessions(discovered.filter(lease => new Date(lease.expiresAt).getTime() > Date.now()))
       setLiveSession(null)
       setStatus('Connected')
-      if (Date.now() - lastHeartbeatAt >= 4_000) { lastHeartbeatAt = Date.now(); await client.rpc('player_heartbeat', { requested_device_id: device.id, requested_token: device.token, viewport_width: innerWidth, viewport_height: innerHeight }) }
+      if (usingLegacyStateRpc && Date.now() - lastHeartbeatAt >= 4_000) { lastHeartbeatAt = Date.now(); await client.rpc('player_heartbeat', { requested_device_id: device.id, requested_token: device.token, viewport_width: innerWidth, viewport_height: innerHeight }) }
       return effectiveRuntime
     }
     const poll = async () => { const runtime = await refresh(); if (!cancelled) timer = window.setTimeout(() => void poll(), Math.min(playlistPollIntervalMs(runtime), manualScenePollIntervalMs(manualSceneRuntime))) }
