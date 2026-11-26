@@ -6,15 +6,15 @@ The reusable media library separates metadata from playback files:
 
 - Supabase stores `media_assets` metadata and continues to own authentication, scenes, walls and devices.
 - Cloudflare R2 stores playback-ready JPEG, PNG, WebP and MP4 files. It is not an archive for camera originals or master exports; keep those files on local storage or a NAS.
-- The Railway Node service authenticates editor requests and signs short-lived R2 uploads or performs scoped deletion. It never receives or proxies media bytes.
+- The Cloudflare Worker authenticates editor requests and signs short-lived R2 uploads or performs scoped deletion. It never receives or proxies media bytes. The Node service remains available for local development.
 - The browser uploads the file directly to R2 with the presigned PUT URL. R2 credentials remain server-side and are never compiled into the browser bundle.
 - Pi players read stable public URLs under `R2_PUBLIC_BASE_URL`; signed GET URLs are not used.
 
 The dashboard now provides the reusable Media Library, and image/video layers can either choose an existing compatible asset or upload a new one. Selection stores both `mediaAssetId` and the stable `url`; players continue rendering the URL directly. Existing scenes containing only `SceneLayer.content.url`, including URLs from the legacy public Supabase Storage `media` bucket, remain valid without migration.
 
-## Railway configuration
+## Backend configuration
 
-Configure these server-only variables alongside the signaling variables. Never give them a `VITE_` prefix and never expose or log their values.
+Configure these server-only Worker secrets alongside the signaling variables. See [production deployment](production-signaling.md) for the secret-publishing command. Never give them a `VITE_` prefix and never expose or log their values.
 
 | Variable | Purpose |
 | --- | --- |
@@ -26,7 +26,7 @@ Configure these server-only variables alongside the signaling variables. Never g
 
 `POST /api/media/upload-url` accepts authenticated JSON containing `filename`, `mimeType`, and `sizeBytes`. It returns a five-minute PUT URL plus the generated `objectKey` and stable `publicUrl`. Uploads are limited to supported image formats and MP4, with a 500 MiB server-side maximum. `DELETE /api/media/object` accepts an authenticated `{ "objectKey": "..." }` body and only permits generated `media/<uuid>/<safe-filename>` keys in the configured bucket.
 
-Both endpoints require a current Supabase access token in `Authorization: Bearer <token>` and use the signaling origin allowlist for browser CORS. WebSocket signaling remains on the same process and port.
+Both endpoints require a current Supabase access token in `Authorization: Bearer <token>` and use the signaling origin allowlist for browser CORS. WebSocket signaling remains on the same public origin and uses a hibernating Durable Object.
 
 ## Cloudflare setup
 
@@ -38,11 +38,11 @@ Applying the Supabase migration creates the catalog and its row-level-security p
 
 The signed-in dashboard library supports upload, name/filename search, image/video filtering, newest/name/oldest sorting, metadata inspection, distinct-scene usage counts, and deletion of unused assets. The same component opens as a type-constrained picker from image and video layers.
 
-For a new asset, the browser validates the MIME type and 500 MiB limit, reads dimensions and video duration locally, requests a presigned URL, uploads directly to R2, then inserts the `media_assets` row through Supabase. If the metadata insert fails, it attempts to delete the newly uploaded R2 object and reports whether an orphan may remain. No file bytes pass through Railway.
+For a new asset, the browser validates the MIME type and 500 MiB limit, reads dimensions and video duration locally, requests a presigned URL, uploads directly to R2, then inserts the `media_assets` row through Supabase. If the metadata insert fails, it attempts to delete the newly uploaded R2 object and reports whether an orphan may remain. No file bytes pass through the Worker.
 
-Deletion is deliberately object-first: a fresh client-side scan of scene `layers` blocks referenced assets, Railway deletes the validated `media/<uuid>/<safe-filename>` R2 key, and only then does Supabase delete the metadata row. The backend remains restricted to authenticated users, the configured bucket, and generated media keys. The current single-admin authorization model permits any signed-in editor to manage catalog assets.
+Deletion is deliberately object-first: a fresh client-side scan of scene `layers` blocks referenced assets, the Worker deletes the validated `media/<uuid>/<safe-filename>` R2 key, and only then does Supabase delete the metadata row. The backend remains restricted to authenticated users, the configured bucket, and generated media keys. The current single-admin authorization model permits any signed-in editor to manage catalog assets.
 
-Because that authorization request is cross-origin, the deployed Railway `SIGNALING_ALLOWED_ORIGINS` must include the editor's exact origin, including `http://localhost:5173` when testing locally. Allowed media preflights return `204` and advertise only `POST`, `DELETE`, `OPTIONS`, `Authorization`, and `Content-Type`; wildcard origins are never used.
+Because that authorization request is cross-origin, the deployed Worker's `SIGNALING_ALLOWED_ORIGINS` must include the editor's exact origin, including `http://localhost:5173` when testing locally. Allowed media preflights return `204` and advertise only `POST`, `DELETE`, `OPTIONS`, `Authorization`, and `Content-Type`; wildcard origins are never used.
 
 ## Local video conversion
 

@@ -1,0 +1,22 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "screenmesh-backend",
+  "account_id": "1e57a382f23aeeea88cc55aae47305f4",
+  "main": "server/cloudflare/worker.js",
+  "compatibility_date": "2026-11-18",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "routes": [{ "pattern": "signal.screenmesh.app/*", "zone_name": "screenmesh.app" }],
+  "durable_objects": {
+    "bindings": [{ "name": "SIGNALING_HUB", "class_name": "SignalingHub" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["SignalingHub"] }],
+  "vars": {
+    "PUBLIC_SIGNALING_URL": "wss://signal.screenmesh.app",
+    "SIGNALING_ALLOWED_ORIGINS": "https://screenmesh.app,https://www.screenmesh.app,https://videowall-3lp.pages.dev,https://feature-live-signaling.videowall-3lp.pages.dev,http://localhost:5173",
+    "SIGNALING_MAX_CONNECTIONS": "200",
+    "SIGNALING_MAX_SESSIONS": "100",
+    "R2_PUBLIC_BASE_URL": "https://media.screenmesh.app"
+  },
+  "observability": { "enabled": false }
+}

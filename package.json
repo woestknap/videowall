@@ -8,6 +8,10 @@
     "build": "tsc -b && vite build",
     "check": "tsc -b --pretty false",
     "signaling": "node --env-file-if-exists=.env server/signaling/index.js",
+    "backend:dev": "wrangler dev",
+    "backend:deploy": "wrangler deploy",
+    "test:cloudflare": "node --test tests/cloudflareBackend.test.mjs",
+    "test:cloudflare-runtime": "node --test tests/cloudflareRuntime.test.mjs",
     "test:signaling": "node --test tests/signaling.test.mjs tests/signalingConfig.test.mjs",
     "test:media": "node --experimental-strip-types --test tests/mediaBackend.test.mjs tests/mediaLibrary.test.mjs tests/converterProfile.test.mjs",
     "test:playlists": "node --experimental-strip-types --test tests/playlists.test.mjs",
@@ -36,6 +40,7 @@
     "@types/react-dom": "^19.1.9",
     "@vitejs/plugin-react": "^5.0.2",
     "typescript": "^5.9.2",
-    "vite": "^7.1.7"
+    "vite": "^7.1.7",
+    "wrangler": "^4.164.0"
   }
 }

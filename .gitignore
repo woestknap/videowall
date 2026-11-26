@@ -8,3 +8,6 @@ __pycache__/
 .tmp-kiosk-deps/
 
 r2 api keys.txt
+.wrangler/
+.dev.vars
+.dev.vars.*

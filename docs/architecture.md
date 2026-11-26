@@ -11,7 +11,8 @@
 | `src/player/Player.tsx` | Pairing, local token, clock calibration, polling, heartbeat, kiosk refresh and diagnostic modes. |
 | `src/rendering/` | `ScenePreview` viewport/cropping, `Layer` media selection, `SyncedVideo` playback correction, `Clock` display. |
 | `src/lib/`, `src/types.ts` | Supabase client; wall geometry and editor zoom helpers; shared data types, including optional reusable media references. |
-| `server/media/` | Authenticated, server-only R2 upload signing and scoped object deletion alongside the signaling HTTP listener. It never proxies media bytes. |
+| `server/media/` | Shared server-only R2 upload signing, object validation, and scoped deletion; the local Node HTTP adapter is retained. |
+| `server/cloudflare/` | Production HTTP media API and hibernating Durable Object live-signaling coordinator, deployed at `signal.screenmesh.app`. |
 
 Normal root URL opens the admin dashboard after authentication; `?editor=<scene-id>` opens the editor after the same gate. `?player=1` runs the kiosk player without an admin session. If Supabase is unconfigured, the dashboard shows a configuration warning and the player shows a configuration message.
 
@@ -42,6 +43,6 @@ Transitions enter `PREPARING`, snapshot devices that are included in the wall an
 
 Pause preserves authoritative remaining milliseconds; pausing during preparation settles the target and leaves it paused. Resume schedules only the preserved remainder. Paused Next prepares the next target and remains paused. Stop and non-loop completion leave the current wall scene visible. Manual Go live atomically invalidates any playlist run before changing `wall_state`. Late/reconnected players catch up from `get_player_state`, which includes current runtime and preparation data. Calendar scheduling remains deferred to SCHEDULE-01.
 
-Live input uses the dedicated authenticated WSS service described in [live input design](live-input-design.md). In production, a Cloudflare named tunnel exposes that signaling service at a stable hostname; it carries signaling only, while WebRTC media travels directly between the editor and each Pi. Deployment and environment ownership are documented in [production signaling deployment](production-signaling.md).
+Live input uses the dedicated authenticated WSS service described in [live input design](live-input-design.md). In production, a Cloudflare Worker routes WebSockets to a hibernating Durable Object at the stable signaling hostname. It carries signaling only, while WebRTC media travels directly between the editor and each Pi. Deployment and environment ownership are documented in [production signaling deployment](production-signaling.md).
 
-The same Node process exposes authenticated media control endpoints, while browser-to-R2 uploads and R2-to-player downloads stay direct. See [media library and Cloudflare R2](media-library.md) for the trust and storage boundaries.
+The same Worker exposes authenticated media control endpoints, while browser-to-R2 uploads and R2-to-player downloads stay direct. The Node signaling/media process remains available for local development. See [media library and Cloudflare R2](media-library.md) for the trust and storage boundaries.

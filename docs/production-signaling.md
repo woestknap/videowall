@@ -1,5 +1,63 @@
 # Production signaling deployment
 
+## Cloudflare Workers production backend
+
+`server/cloudflare/worker.js` serves the media control API and routes WebSocket
+connections to `SignalingHub`, a SQLite-backed Durable Object. Production uses
+`wss://signal.screenmesh.app` for signaling and the matching HTTPS origin for
+`/api/media/*`. The same hostname lets current frontend builds and Pi players
+use the replacement without an application update.
+
+`wrangler.jsonc` defines the Worker, exact trusted browser origins, public media
+origin, and the Durable Object binding/migration. Worker secrets hold
+`SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`,
+`R2_SECRET_ACCESS_KEY`, and `R2_BUCKET_NAME`. No secret has a `VITE_` prefix.
+
+### Deploy
+
+1. Run `npx wrangler login` with the target Cloudflare account. If a different
+   project's API token is set in your shell, clear that shell variable first
+   (`Remove-Item Env:CLOUDFLARE_API_TOKEN` in PowerShell) to use the OAuth login.
+2. Place Supabase server configuration in the ignored `.env` file and R2 server
+   configuration in the ignored `.dev.vars` file. Keep these files on the
+   deployment machine, outside source control.
+3. Run `npm run backend:deploy` to create the Worker and Durable Object namespace.
+4. Run `node server/cloudflare/publish-secrets.mjs`. This validates configuration
+   and sends only the required secret values to Wrangler through stdin.
+5. Configure a Worker route for `signal.screenmesh.app/*` on the existing proxied
+   DNS record. This route supersedes the previous Railway origin for that host.
+6. Verify `GET /health` returns 200, allowed media OPTIONS requests return 204,
+   and unauthenticated upload requests return 401 with allowed-origin CORS.
+7. Test an authenticated upload and a live source against a Pi.
+
+`npm run backend:dev` runs the backend in Cloudflare's local runtime.
+`npm run test:cloudflare` checks lifecycle/security/CORS with deterministic
+fixtures. `npm run test:cloudflare-runtime` starts the real local Worker runtime
+against a mock Supabase service and checks signing and WebSocket negotiation.
+
+### Session lifecycle and free-tier usage
+
+The coordinator preserves the version-1 protocol, 64 KiB message limit,
+device/source/wall scopes, roles, capacity checks, 45-second leases and
+15-second renewals. Supabase continues validating credentials and recording
+discovery leases. Media uploads/downloads remain direct to/from R2.
+
+Hibernating WebSockets use `acceptWebSocket` and serializable socket attachments.
+Only session scope metadata is stored. Credentials, SDP, and ICE candidates
+never enter Durable Object storage. Alarms renew active leases and expire
+disconnected sessions. No background interval keeps an idle coordinator alive.
+Unauthenticated sockets expire after ten seconds.
+
+The coordinator is shared to preserve global capacities. Free-tier Worker and
+Durable Object requests, runtime, and storage allowances still apply. The Worker
+does not receive video frames or file bytes. Worker observability is disabled
+in the deployment configuration to avoid recording request logs unnecessarily.
+
+## Previous Windows-hosted deployment
+
+The sections below describe the supported Node/local-development alternative.
+The current Cloudflare Worker replaces its production host/tunnel.
+
 ## Topology
 
 Production uses one stable public WebSocket origin:
