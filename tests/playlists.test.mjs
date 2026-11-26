@@ -3,6 +3,8 @@ import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import {
   DEFAULT_PLAYLIST_DURATION_SECONDS,
+  dashboardSearchForSelection,
+  dashboardSelectionFromSearch,
   durationParts,
   durationSecondsFromParts,
   isValidLoadingScene,
@@ -102,6 +104,43 @@ test('dashboard scene-card body selection is wired separately from wall state', 
   assert.match(source, /dashboard-scene-actions" onClick=\{\(event\) => event\.stopPropagation\(\)\}/)
   assert.match(source, /wall_state[\s\S]*setLiveSceneId/)
   assert.match(source, /<ScenePreview key=\{selectedScene\.id\} scene=\{selectedScene\}/)
+})
+
+test('dashboard restores the edited scene and its wall instead of the first scene', () => {
+  const walls = [{ id: 'wall-a' }, { id: 'wall-b' }]
+  const scenes = [sceneA, sceneA2, sceneB]
+  const originalScenes = JSON.stringify(scenes)
+  assert.deepEqual(dashboardSelectionFromSearch(walls, scenes, '?scene=scene-a-2'), { wallId: 'wall-a', sceneId: 'scene-a-2' })
+  assert.deepEqual(dashboardSelectionFromSearch(walls, scenes, '?scene=scene-b'), { wallId: 'wall-b', sceneId: 'scene-b' })
+  const search = dashboardSearchForSelection('?debug=1', 'wall-a', 'scene-a-2')
+  assert.deepEqual(dashboardSelectionFromSearch(walls, scenes, search), { wallId: 'wall-a', sceneId: 'scene-a-2' })
+  assert.equal(new URLSearchParams(search).get('debug'), '1')
+  assert.equal(JSON.stringify(scenes), originalScenes)
+})
+
+test('dashboard return selection safely handles deleted scenes, foreign walls and empty walls', () => {
+  const walls = [{ id: 'wall-a' }, { id: 'wall-b' }, { id: 'empty-wall' }]
+  const scenes = [sceneA, sceneA2, sceneB]
+  assert.deepEqual(dashboardSelectionFromSearch(walls, scenes, '?wall=wall-b&scene=deleted'), { wallId: 'wall-b', sceneId: 'scene-b' })
+  assert.deepEqual(dashboardSelectionFromSearch(walls, scenes, '?wall=wall-b&scene=scene-a'), { wallId: 'wall-b', sceneId: 'scene-b' })
+  assert.deepEqual(dashboardSelectionFromSearch(walls, scenes, '?wall=deleted&scene=deleted'), { wallId: 'wall-a', sceneId: 'scene-a' })
+  assert.deepEqual(dashboardSelectionFromSearch(walls, scenes, ''), { wallId: 'wall-a', sceneId: 'scene-a' })
+  assert.deepEqual(dashboardSelectionFromSearch([], [], '?scene=deleted'), { wallId: '', sceneId: '' })
+  const emptySearch = dashboardSearchForSelection('?scene=scene-a', 'empty-wall', '')
+  assert.equal(new URLSearchParams(emptySearch).has('scene'), false)
+  assert.deepEqual(dashboardSelectionFromSearch(walls, scenes, emptySearch), { wallId: 'empty-wall', sceneId: '' })
+})
+
+test('editor return and browser history restore preview selection without activating a scene', async () => {
+  const admin = await readFile(new URL('../src/admin/Admin.tsx', import.meta.url), 'utf8')
+  const editor = await readFile(new URL('../src/editor/SceneEditorPage.tsx', import.meta.url), 'utf8')
+  assert.match(editor, /href=\{`\/\?scene=\$\{encodeURIComponent\(currentScene\.id\)\}`\}>← Dashboard/)
+  assert.match(admin, /dashboardSelectionFromSearch\(wallData \?\? \[\], loadedScenes, location\.search\)/)
+  assert.match(admin, /setActiveWall\(selection\.wallId\)/)
+  assert.match(admin, /setSelectedSceneId\(selection\.sceneId\)/)
+  const navigation = admin.slice(admin.indexOf("// Keep this history entry's preview selection"), admin.indexOf('}, [activeWall, selectedSceneId, scenes, selectedWall])'))
+  assert.match(navigation, /history\.replaceState\(history\.state/)
+  assert.doesNotMatch(navigation, /\.rpc\(|setLiveSceneId|beginManualPreparation|goLive/)
 })
 
 test('migration encodes playlist defaults, same-wall guards, and safe scene deletion', async () => {

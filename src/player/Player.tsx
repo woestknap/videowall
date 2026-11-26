@@ -9,6 +9,7 @@ import { parseVirtualWallGeometry, sceneGeometryVersion, validateV2SceneRender, 
 import { geometryDebugRows, liveDebugRows, manualSceneDebugRows, mediaDebugRows, mergeLiveSourceDiagnostic, playerHealthSummary, playlistDebugRows, shortDebugId, type DebugRow, type LiveDebugState, type LiveSourceDiagnostic } from './playerDebug'
 import { playlistActivationRemainingMs, playlistLoadingOverlayState, playlistPollIntervalMs, playlistPresentationSkewMs, prepareScene, type PlaylistLoadingOverlayState, type PlaylistTimingDiagnostics } from '../lib/playlistRuntime'
 import { manualSceneActivationRemainingMs, manualScenePollIntervalMs } from '../lib/manualSceneRuntime'
+import { advanceDuePlayerTransitions } from '../lib/playerTransitions'
 import { createScenePreparationAttempt, scenePreparationNeedsReport, scenePreparationNeedsStart, type ScenePreparationAttempt, type ScenePreparationOutcome } from '../lib/scenePreparation'
 import { liveSessionConnectionIdentity, liveSessionLeaseIsActive } from '../lib/liveSessionConnection'
 import { mergeStatsReports, normalizeReceiverStats } from '../lib/livePerformanceStats'
@@ -273,6 +274,14 @@ export function Player() {
     let timer = 0
     let lastHeartbeatAt = 0
     const client = supabase
+    const advanceTransitions = async (runtime: PlaylistRuntime | null, manualRuntime: ManualSceneRuntime | null) => {
+      const effectiveRuntime = await advanceDuePlayerTransitions(
+        (name, args) => client.rpc(name, args), device, runtime, manualRuntime,
+        performance.now() + serverEpochOffsetRef.current,
+      )
+      if (!cancelled && effectiveRuntime !== runtime) setPlaylistRuntime(effectiveRuntime)
+      return effectiveRuntime
+    }
     const refresh = async () => {
       const pollStartedAt = performance.now()
       let usingLegacyStateRpc = false
@@ -291,7 +300,10 @@ export function Player() {
       if (cancelled) return null
       if (debug) setPlaylistTiming(current => ({ ...current, pollRoundTripMs }))
       if (error) { setStatus('Connection issue — retrying…'); return null }
-      if (data?.unchanged) { setStatus('Connected'); return playlistRuntimeRef.current }
+      if (data?.unchanged) {
+        setStatus('Connected')
+        return advanceTransitions(playlistRuntimeRef.current, manualSceneRuntimeRef.current)
+      }
       if (typeof data?.state_revision === 'string') playerStateRevisionRef.current = data.state_revision
       const runtime = data?.playlist_runtime as PlaylistRuntime | null
       const manualRuntime = data?.manual_scene_runtime as ManualSceneRuntime | null
@@ -318,12 +330,7 @@ export function Player() {
       setPlaylistLoadingScene(data?.loading_scene ? { ...data.loading_scene, layers: data.loading_scene.layers as SceneLayer[] } : null)
       setManualSceneRuntime(manualRuntime ?? null)
       setManualTargetScene(manualTarget)
-      let effectiveRuntime = runtime
-      if (runtime && runtime.status !== 'STOPPED') {
-        const { data: advanced } = await client.rpc('advance_playlist_if_due', { requested_device_id: device.id, requested_token: device.token, expected_generation: runtime.generation, expected_sequence: runtime.sequence })
-        if (!cancelled && advanced && typeof advanced === 'object') { effectiveRuntime = advanced as PlaylistRuntime; setPlaylistRuntime(effectiveRuntime) }
-      }
-      if (manualRuntime?.status === 'ARMED') await client.rpc('advance_manual_scene_if_due', { requested_device_id: device.id, requested_token: device.token, expected_generation: manualRuntime.generation })
+      const effectiveRuntime = await advanceTransitions(runtime, manualRuntime)
       if (data?.loading_scene && runtime?.generation && preloadedLoadingRef.current !== runtime.generation) {
         preloadedLoadingRef.current = runtime.generation
         void prepareScene({ ...data.loading_scene, layers: data.loading_scene.layers as SceneLayer[] }, videosDisabled).catch(() => undefined)

@@ -60,6 +60,7 @@ test('manual-stage migration keeps preparation separate from wall_state and play
 
 test('player prepares manual targets offscreen, reports only current generations, and activates locally without fades', async () => {
   const player = await readFile(new URL('../src/player/Player.tsx', import.meta.url), 'utf8')
+  const transitions = await readFile(new URL('../src/lib/playerTransitions.ts', import.meta.url), 'utf8')
   const runtimeHelper = await readFile(new URL('../src/lib/playlistRuntime.ts', import.meta.url), 'utf8')
   assert.match(runtimeHelper, /export async function prepareScene/)
   assert.match(player, /report_manual_scene_ready/)
@@ -71,7 +72,8 @@ test('player prepares manual targets offscreen, reports only current generations
   assert.match(manualPreparationEffect, /manualTargetScene\?\.id/)
   assert.match(manualPreparationEffect, /\[device\?\.id, device\?\.token, manualSceneRuntime\?\.generation, manualSceneRuntime\?\.target_scene_id, manualTargetScene\?\.id, videosDisabled\]/)
   assert.match(player, /manualSceneActivationRemainingMs/)
-  assert.match(player, /advance_manual_scene_if_due/)
+  assert.match(transitions, /advance_manual_scene_if_due/)
+  assert.match(player, /advanceDuePlayerTransitions/)
   assert.doesNotMatch(player, /manual.*fade/i)
 })
 

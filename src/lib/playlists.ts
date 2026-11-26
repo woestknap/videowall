@@ -55,6 +55,23 @@ export function selectedSceneIdForWall(scenes: readonly Scene[], wallId: string,
   return wallScenes.some(scene => scene.id === selectedSceneId) ? selectedSceneId : wallScenes[0]?.id ?? ''
 }
 
+export function dashboardSelectionFromSearch(walls: readonly Pick<Wall, 'id'>[], scenes: readonly Scene[], search: string) {
+  const params = new URLSearchParams(search)
+  const requestedScene = scenes.find(scene => scene.id === params.get('scene'))
+  const wallId = walls.find(wall => wall.id === params.get('wall'))?.id
+    ?? walls.find(wall => wall.id === requestedScene?.wall_id)?.id
+    ?? walls[0]?.id ?? ''
+  return { wallId, sceneId: selectedSceneIdForWall(scenes, wallId, requestedScene?.id ?? '') }
+}
+
+export function dashboardSearchForSelection(search: string, wallId: string, sceneId: string) {
+  const params = new URLSearchParams(search)
+  params.set('wall', wallId)
+  if (sceneId) params.set('scene', sceneId)
+  else params.delete('scene')
+  return `?${params}`
+}
+
 export function sceneBelongsToPlaylist(scene: Scene, playlist: Playlist) {
   return Boolean(scene.wall_id && scene.wall_id === playlist.wall_id)
 }

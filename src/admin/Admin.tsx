@@ -9,7 +9,7 @@ import { physicalDeviceSaveValues, resetPhysicalPositions } from '../lib/physica
 import { PhysicalWallEditor } from './PhysicalWallEditor'
 import { WallLayoutSetup } from './WallLayoutSetup'
 import { PlaylistManager } from './PlaylistManager'
-import { scenesForWall, selectedSceneIdForWall } from '../lib/playlists'
+import { dashboardSearchForSelection, dashboardSelectionFromSearch, scenesForWall, selectedSceneIdForWall } from '../lib/playlists'
 import { formatPlaylistActivationRemaining } from '../lib/playlistRuntime'
 
 const starterScene: Scene = {
@@ -84,14 +84,23 @@ export function Admin() {
         supabase.from('walls').select('id,name,layout_mode,virtual_pixels_per_mm').order('created_at'),
         supabase.from('scenes').select('id,name,layers,duration_seconds,device_ids,wall_id,geometry_version,canvas_width_px,canvas_height_px,wall_geometry_revision').order('created_at'),
       ])
+      const loadedScenes = (sceneData ?? []).map((scene) => ({ ...scene, layers: scene.layers as SceneLayer[] }))
+      const selection = dashboardSelectionFromSearch(wallData ?? [], loadedScenes, location.search)
       setWalls(wallData ?? [])
-      setScenes((sceneData ?? []).map((scene) => ({ ...scene, layers: scene.layers as SceneLayer[] })))
-      if (wallData?.[0]) setActiveWall(wallData[0].id)
+      setScenes(loadedScenes)
+      setActiveWall(selection.wallId)
+      setSelectedSceneId(selection.sceneId)
     })()
   }, [])
   useEffect(() => {
     setSelectedSceneId(current => selectedSceneIdForWall(scenes, activeWall, current))
   }, [activeWall, scenes])
+  useEffect(() => {
+    // Keep this history entry's preview selection when navigating to the editor.
+    if (!selectedWall || selectedSceneId !== selectedSceneIdForWall(scenes, activeWall, selectedSceneId)) return
+    const search = dashboardSearchForSelection(location.search, activeWall, selectedSceneId)
+    if (search !== location.search) history.replaceState(history.state, '', `${location.pathname}${search}${location.hash}`)
+  }, [activeWall, selectedSceneId, scenes, selectedWall])
   useEffect(() => {
     if (!supabase || !activeWall) { setDevices([]); setLiveSceneId(''); setPlaylistRuntime(null); return }
     const client = supabase
