@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { clientPointToWorkspace, deltaClientToWorkspace, workspacePointToClient, zoomAroundCursor } from '../src/lib/editorZoom.ts'
-import { editorLayerRect, editorSceneCanvas, editorSceneSaveValues, editorVirtualDeviceRects, fitVirtualLayerToRegions, moveEditorLayer, newEditorLayer, v2CurrentWallContract, v2SceneCreateValues, v2WallGeometryWarning, virtualGeometryForWall } from '../src/lib/editorSceneGeometry.ts'
+import { editorLayerRect, editorSceneCanvas, editorSceneSaveValues, editorVirtualDeviceRects, fitVirtualLayerToRegions, moveEditorLayer, newEditorLayer, v2CurrentWallContract, v2SceneCreateValues, v2WallGeometryWarning, virtualGeometryForWall, wallLayoutSetupValues } from '../src/lib/editorSceneGeometry.ts'
 import { validateV2SceneRender } from '../src/lib/virtualWallGeometry.ts'
 import { layerWithMediaAsset, mediaDimensionChange } from '../src/media/mediaLibraryUtils.ts'
 
@@ -27,6 +27,30 @@ test('invalid or unselected wall refuses V2 creation', () => {
   const result = v2SceneCreateValues('Mixed', wall, mixed)
   assert.equal(result.status, 'invalid')
   assert.match(result.reason, /mixed-layout-units/)
+})
+
+test('an unconfigured wall can explicitly adopt resolution layout and create a V2 scene', () => {
+  const unconfigured = { ...wall, layout_mode: null }
+  assert.match(v2SceneCreateValues('New scene', unconfigured, devices).reason, /Devices \+ wall setup/)
+  const setup = wallLayoutSetupValues(unconfigured, 'resolution', 1)
+  assert.equal(setup.status, 'valid')
+  assert.deepEqual(setup.values, { layout_mode: 'resolution', virtual_pixels_per_mm: null })
+  assert.equal(v2SceneCreateValues('New scene', { ...unconfigured, ...setup.values }, devices).status, 'valid')
+  assert.equal(unconfigured.layout_mode, null)
+})
+
+test('physical setup validates calibration and leaves device geometry for explicit measurement', () => {
+  const before = JSON.stringify(devices)
+  const unconfigured = { ...wall, layout_mode: null }
+  for (const scale of [0, -1, NaN, Infinity]) assert.equal(wallLayoutSetupValues(unconfigured, 'physical', scale).status, 'invalid')
+  const setup = wallLayoutSetupValues(unconfigured, 'physical', 2)
+  assert.deepEqual(setup.values, { layout_mode: 'physical', virtual_pixels_per_mm: 2 })
+  assert.match(v2SceneCreateValues('Measure first', { ...unconfigured, ...setup.values }, devices).reason, /mixed-layout-units/)
+  assert.equal(JSON.stringify(devices), before)
+  assert.equal(wallLayoutSetupValues(wall, 'physical', 2).status, 'invalid')
+  const source = readFileSync(new URL('../src/admin/Admin.tsx', import.meta.url), 'utf8')
+  assert.match(source, /!selectedWall.layout_mode && <WallLayoutSetup/)
+  assert.match(source, /\.is\('layout_mode', null\)/)
 })
 
 test('client and virtual-pixel positions round trip with zoom and pan', () => {

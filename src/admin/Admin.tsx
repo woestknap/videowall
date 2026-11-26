@@ -4,9 +4,10 @@ import { bounds, deviceRect } from '../lib/wallGeometry'
 import { ScenePreview } from '../rendering/ScenePreview'
 import type { Device, ManualSceneRuntime, PlaylistRuntime, Scene, SceneLayer, Wall } from '../types'
 import { MediaLibrary } from '../media/MediaLibrary'
-import { v2SceneCreateValues, virtualGeometryForWall } from '../lib/editorSceneGeometry'
+import { v2SceneCreateValues, virtualGeometryForWall, wallLayoutSetupValues } from '../lib/editorSceneGeometry'
 import { physicalDeviceSaveValues, resetPhysicalPositions } from '../lib/physicalWallLayout'
 import { PhysicalWallEditor } from './PhysicalWallEditor'
+import { WallLayoutSetup } from './WallLayoutSetup'
 import { PlaylistManager } from './PlaylistManager'
 import { scenesForWall, selectedSceneIdForWall } from '../lib/playlists'
 import { formatPlaylistActivationRemaining } from '../lib/playlistRuntime'
@@ -119,7 +120,7 @@ export function Admin() {
   async function createWall() {
     const name = prompt('Wall name', 'Living room wall')?.trim()
     if (!name || !supabase) return
-    const { data, error } = await supabase.from('walls').insert({ name }).select('id,name').single()
+    const { data, error } = await supabase.from('walls').insert({ name }).select('id,name,layout_mode,virtual_pixels_per_mm').single()
     if (error) return setNotice(error.message)
     setWalls((existing) => [...existing, data]); setActiveWall(data.id)
   }
@@ -193,6 +194,16 @@ export function Admin() {
   function updatePhysicalDevice(deviceId: string, change: Partial<Device>) {
     setDevices(current => current.map(device => device.id === deviceId ? { ...device, ...change, auto_size: false } : device))
     setPhysicalLayoutDirty(true)
+  }
+  async function configureWallLayout(mode: 'resolution' | 'physical', pixelsPerMm: number) {
+    if (!supabase || !selectedWall) return 'Select a wall first.'
+    const setup = wallLayoutSetupValues(selectedWall, mode, pixelsPerMm)
+    if (setup.status === 'invalid') return setup.reason
+    const { data, error } = await supabase.from('walls').update(setup.values).eq('id', selectedWall.id).is('layout_mode', null).select('id,name,layout_mode,virtual_pixels_per_mm').single()
+    if (error || !data) return error?.message ?? 'Wall settings changed. Refresh the dashboard and try again.'
+    setWalls(current => current.map(wall => wall.id === data.id ? data : wall))
+    setNotice(mode === 'physical' ? 'Layout mode saved. Enter the screen measurements below and save the physical layout.' : 'Resolution-based layout saved. You can now create a virtual-pixel scene when the player geometry is valid.')
+    return null
   }
   function resetPhysicalLayout() {
     if (!confirm('Reset physical screen positions to a simple horizontal arrangement? Width and height measurements, viewport resolution, scenes and media will not change.')) return
@@ -290,8 +301,9 @@ export function Admin() {
     <section className="dashboard-section" aria-labelledby="devices-heading">
       <div className="dashboard-section-heading"><div><p className="eyebrow">WALL HEALTH</p><h2 id="devices-heading">Devices + wall setup</h2></div><p>Review player health before opening detailed calibration controls.</p></div>
       <article className={`panel sm-card dashboard-screens-panel ${selectedWall?.layout_mode === 'physical' ? 'physical-layout-panel' : ''}`}>
-        <div className="dashboard-health-summary"><span><strong>{devices.length}</strong>Total screens</span><span className={recentDeviceCount ? 'is-healthy' : ''}><strong>{recentDeviceCount}</strong>Recently online</span><span><strong>{includedDeviceCount}</strong>Included in wall</span><span><strong>{selectedWall?.layout_mode === 'physical' ? 'Physical' : selectedWall ? 'Viewport' : '—'}</strong>Layout mode</span></div>
+        <div className="dashboard-health-summary"><span><strong>{devices.length}</strong>Total screens</span><span className={recentDeviceCount ? 'is-healthy' : ''}><strong>{recentDeviceCount}</strong>Recently online</span><span><strong>{includedDeviceCount}</strong>Included in wall</span><span><strong>{selectedWall?.layout_mode === 'physical' ? 'Physical' : selectedWall?.layout_mode === 'resolution' ? 'Viewport' : selectedWall ? 'Not configured' : '—'}</strong>Layout mode</span></div>
         <div className="panel-heading"><div><p className="eyebrow">{selectedWall?.name ?? 'NO WALL SELECTED'}</p><h3>{selectedWall?.layout_mode === 'physical' ? 'Physical wall calibration' : 'Wall layout'}</h3></div><button className="sm-button sm-button-secondary" disabled={!activeWall} onClick={() => void createPin()}>Pair screen</button></div>
+        {selectedWall && !selectedWall.layout_mode && <WallLayoutSetup key={selectedWall.id} onSave={configureWallLayout} />}
         {devices.length ? <>{selectedWall?.layout_mode === 'physical' ? <PhysicalWallEditor wall={selectedWall} devices={devices} geometry={selectedVirtualGeometry} dirty={physicalLayoutDirty} onChange={updatePhysicalDevice} onReset={resetPhysicalLayout} onSave={() => void savePhysicalLayout()} /> : <WallLayoutOverview devices={devices} />}<div className="dashboard-device-list">{devices.map((device, index) => <DashboardDeviceRow device={device} index={index} key={device.id} onRename={renameDevice} onRemove={deleteDevice} />)}</div></> : <p className="dashboard-empty-state">Pair a Pi to start building your wall.</p>}
       </article>
     </section>

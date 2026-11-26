@@ -4,6 +4,14 @@ import { deriveVirtualWallGeometry, sceneGeometryVersion, type VirtualWallGeomet
 
 export type SceneCanvas = { width: number; height: number }
 
+export function wallLayoutSetupValues(wall: Wall, mode: 'resolution' | 'physical', pixelsPerMm: number) {
+  if (wall.layout_mode) return { status: 'invalid' as const, reason: 'This wall already has a layout mode. Refresh the dashboard to load its settings.' }
+  if (mode === 'physical' && (!Number.isFinite(pixelsPerMm) || pixelsPerMm <= 0)) {
+    return { status: 'invalid' as const, reason: 'Enter a positive number of virtual pixels per millimetre.' }
+  }
+  return { status: 'valid' as const, values: { layout_mode: mode, virtual_pixels_per_mm: mode === 'physical' ? pixelsPerMm : null } }
+}
+
 export function virtualGeometryForWall(wall: Wall | null | undefined, devices: Device[]): VirtualWallGeometryResult {
   if (!wall?.layout_mode) return { status: 'invalid', reason: 'layout-mode-required' }
   const geometryDevices = wall.layout_mode === 'physical'
@@ -27,6 +35,7 @@ export function virtualGeometryForWall(wall: Wall | null | undefined, devices: D
 
 export function v2SceneCreateValues(name: string, wall: Wall | null | undefined, devices: Device[]) {
   if (!wall) return { status: 'invalid' as const, reason: 'Select a wall first.' }
+  if (!wall.layout_mode) return { status: 'invalid' as const, reason: 'Set the wall layout mode in Devices + wall setup before creating a virtual-pixel scene.' }
   const geometry = virtualGeometryForWall(wall, devices)
   if (geometry.status === 'invalid') return { status: 'invalid' as const, reason: `Virtual wall geometry is invalid: ${geometry.reason}.` }
   return {
