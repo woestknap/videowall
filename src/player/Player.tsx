@@ -150,6 +150,11 @@ export function Player() {
   const rawVideos = playerParams.get('rawVideo') === '1'
   const [pin, setPin] = useState('')
   const [device, setDevice] = useState<{ id: string; token: string } | null>(() => { try { return JSON.parse(localStorage.getItem('videowall-device') ?? 'null') } catch { return null } })
+  useEffect(() => {
+    // Scope cursor hiding to paired players, including diagnostics and empty scenes.
+    document.documentElement.classList.toggle('screenmesh-player-playback', Boolean(device))
+    return () => document.documentElement.classList.remove('screenmesh-player-playback')
+  }, [device])
   const [scene, setScene] = useState<Scene | null>(null)
   const [status, setStatus] = useState('Enter the PIN shown in the admin dashboard.')
   const [serverEpochOffsetMs, setServerEpochOffsetMs] = useState(() => Date.now() - performance.now())
